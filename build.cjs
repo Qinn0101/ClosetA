@@ -1,0 +1,5 @@
+const fs=require('fs')
+const read=file=>fs.readFileSync(file,'utf8')
+let html=read('index.html').replace(/<link rel="stylesheet" href="style.css">/,()=>'<style>'+read('style.css')+'</style>').replace(/<script src="(\w+.js)"><\/script>/g,(_,file)=>'<script>'+read(file)+'</script>')
+html=html.replace("'cover.png'",()=>"'data:image/png;base64,"+fs.readFileSync('cover.png').toString('base64')+"'")
+fs.writeFileSync('ClosetA.html',html)
