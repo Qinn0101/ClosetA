@@ -16,16 +16,18 @@ g.putImageData(data,0,0);let crop=g.getImageData(left,top,right-left+1,bottom-to
 }
 function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),20000)}
 function settings(){
-pop('个人设置',`<div class="wrap">${btn('身材档案','profile()','primary')+btn('订单分摊','splitOrder()','outline')}</div><hr><label>自定义封面<input type="file" accept="image/*" onchange="coverFile(this.files[0])"></label>${btn('恢复默认封面','delete state.cover;persist();go(page,true)')}<hr><div>衣物分类</div><div class="tools">${state.cats.map((c,n)=>btn(esc(c)+' ×','dropCat('+n+')')).join('')}</div><form class="row"><input placeholder="添加分类" required maxlength="16"><button class="outline">添加</button></form><hr>
-<h3>本地数据</h3><p class="muted">照片、身材和购买记录仅存于本浏览器。清除网站数据前请备份。备份含私人资料，请妥善保管。</p>${btn('导出完整备份','backup()','outline')}<label>从备份恢复<input type="file" accept=".json" onchange="restore(this.files[0])"></label><br>${state.items.some(i=>i.demo)?btn('清除示例数据','clearDemo()','danger'):''}`)
+pop('个人设置',`<div class="panel">${btn(Cloud.active?'管理加密云同步':'登录与云同步','Cloud.show()','outline')}</div><div class="wrap">${btn('身材档案','profile()','primary')+btn('订单分摊','splitOrder()','outline')}</div><hr><label>自定义封面<input type="file" accept="image/*" onchange="coverFile(this.files[0])"></label>${btn('恢复默认封面','delete state.cover;persist();go(page,true)')}<hr><div>衣物分类</div><div class="tools">${state.cats.map((c,n)=>btn(esc(c)+' ×','dropCat('+n+')')).join('')}</div><form class="row"><input placeholder="添加分类" required maxlength="16"><button class="outline">添加</button></form><hr>
+<h3>本地数据</h3><p class="muted">${Cloud.active?'当前操作对象为云衣橱，恢复备份会同步到其他设备。':'照片、身材和购买记录仅存于本浏览器。'}清除网站数据前请备份。备份含私人资料，请妥善保管。</p>${btn('导出完整备份','backup()','outline')}<label>从备份恢复<input type="file" accept=".json" onchange="restore(this.files[0])"></label><br>${state.items.some(i=>i.demo)?btn('清除示例数据','clearDemo()','danger'):''}`)
 $('dialog form').onsubmit=e=>{e.preventDefault();let v=e.target.querySelector('input').value.trim();if(v&&!state.cats.includes(v)&&v!=='全部'){state.cats.push(v);persist();go(page,true);settings()}}
 }
 async function coverFile(file){if(file){state.cover=await readPic(file);persist();go(0)}}
 function dropCat(n){if(state.items.some(i=>i.cat===state.cats[n])||state.cats.length===1)return alert('保留使用中的分类及最后一个分类');state.cats.splice(n,1);category='全部';persist();go(page,true);settings()}
-function backup(){download(new Blob([JSON.stringify(state)],{type:'application/json'}),'ClosetA-'+today()+'.json')}
+function backup(){
+ if(Cloud.active&&!confirm('备份包含照片和身材等私人信息，导出的 JSON 文件没有加密。确认下载？'))return
+ download(new Blob([JSON.stringify(state)],{type:'application/json'}),'ClosetA-'+today()+'.json')
+}
 async function restore(file){if(!file)return;try{
-let v=JSON.parse(await file.text(),(k,val)=>{if(['id','bg','a','x','y','w','h','dx','dy','mode','body','orig','paid'].includes(k)&&typeof val==='string'&&!/^[a-z0-9.#]*$/i.test(val))throw Error();return val}),validPic=s=>/^data:image\/(webp|png|jpeg);base64,[a-z0-9+/=]+$/i.test(s),key=s=>/^[a-z0-9]+$/i.test(s)
-if(!Array.isArray(v.items)||!Array.isArray(v.cats)||v.body.length!==7||!v.body.every(Number.isFinite)||!Array.isArray(v.body)||v.cover&&!validPic(v.cover)||!v.items.every(i=>key(i.id)&&typeof i.date==='string'&&validPic(i.pic)&&(!i.closed||validPic(i.closed))&&(!i.pos||[i.pos.w,i.pos.h,i.pos.a,i.pos.dx,i.pos.dy].every(Number.isFinite))&&(!i.raw||validPic(i.raw)))||!v.looks.every(l=>key(l.id)&&/^#[\da-f]{6}$/i.test(l.bg)&&l.layers.every(x=>v.items.some(i=>i.id===x.id)&&[x.x,x.y,x.a,x.w,x.h].every(Number.isFinite))&&Array.isArray(l.body)&&l.body.length===7&&l.body.every(Number.isFinite)))throw Error()
+let v=JSON.parse(await file.text());validateWardrobe(v)
 if(confirm('备份将替换现有衣橱和身材档案，继续？')){await prepareItems(v);completeDemo(v);state=v;defaultHose=state.hose||null;defaultHair=state.hair||null;defaultShirt=state.shirt||null;persist();draft=fresh();single='';sel=-1;undo=[];redo=[];go(0)}
 }catch{alert('无法读取此备份，请选择 ClosetA 导出的 JSON 文件')}}
 function clearDemo(){if(confirm('清除示例单品和包含示例单品的套装？个人单品将保留。')){state.looks=state.looks.filter(l=>l.layers.every(x=>!item(x.id).demo));state.items=state.items.filter(i=>!i.demo);draft=fresh();single='';sel=-1;undo=[];redo=[];persist();go(1)}}
@@ -76,7 +78,7 @@ completeDemo(state);persist()
 let request=indexedDB.open('ClosetA',1)
 request.onupgradeneeded=()=>request.result.createObjectStore('store')
 request.onerror=()=>main.textContent='无法打开本地衣橱，请允许浏览器使用网站存储。'
-request.onsuccess=()=>{db=request.result;let read=db.transaction('store').objectStore('store').get('data');read.onsuccess=async()=>{state=read.result;if(!state)await seed();else {await prepareItems(state);if(completeDemo(state))persist()}defaultHose=state.hose||null;defaultHair=state.hair||null;defaultShirt=state.shirt||null;draft=fresh();go(0)}}
+request.onsuccess=()=>{db=request.result;let read=db.transaction('store').objectStore('store').get('data');read.onsuccess=async()=>{state=read.result;if(!state)await seed();else {await prepareItems(state);if(completeDemo(state))persist()}defaultHose=state.hose||null;defaultHair=state.hair||null;defaultShirt=state.shirt||null;draft=fresh();go(0);Cloud.onReady?.()}}
 
 function completeDemo(data){
  if(data.demoDetails)return false
@@ -116,4 +118,11 @@ function completeDemo(data){
  }
  data.demoDetails=true
  return true
+}
+
+function validateWardrobe(v){
+JSON.stringify(v,(k,val)=>{if(['id','bg','a','x','y','w','h','dx','dy','mode','body','orig','paid'].includes(k)&&typeof val==='string'&&!/^[a-z0-9.#]*$/i.test(val))throw Error();return val})
+const validPic=s=>/^data:image\/(webp|png|jpeg);base64,[a-z0-9+/=]+$/i.test(s),key=s=>/^[a-z0-9]+$/i.test(s)
+if(!Array.isArray(v.items)||!Array.isArray(v.cats)||v.body.length!==7||!v.body.every(Number.isFinite)||!Array.isArray(v.body)||v.cover&&!validPic(v.cover)||!v.items.every(i=>key(i.id)&&typeof i.date==='string'&&validPic(i.pic)&&(!i.closed||validPic(i.closed))&&(!i.pos||[i.pos.w,i.pos.h,i.pos.a,i.pos.dx,i.pos.dy].every(Number.isFinite))&&(!i.raw||validPic(i.raw)))||!v.looks.every(l=>key(l.id)&&/^#[\da-f]{6}$/i.test(l.bg)&&l.layers.every(x=>v.items.some(i=>i.id===x.id)&&[x.x,x.y,x.a,x.w,x.h].every(Number.isFinite))&&Array.isArray(l.body)&&l.body.length===7&&l.body.every(Number.isFinite)))throw Error()
+
 }

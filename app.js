@@ -14,11 +14,11 @@ function note(t){$('output').textContent=t;clearTimeout(timer);timer=setTimeout(
 const cats=['上装','下装','连衣裙','外套','鞋履','包袋','配饰'],names=['首页','我的衣橱','搭配室','套装集','衣橱洞察'],defaults=[165,95,38,26,35,24,0.75]
 let db,state,page=0,slide=0,filter={},category='全部'
 const item=id=>state.items.find(i=>i.id===id)
-function persist(){let tx=db.transaction('store','readwrite');tx.objectStore('store').put(state,'data');tx.onabort=()=>alert('保存失败，请检查设备可用空间并导出备份')}
+function persist(){if(Cloud.active){Cloud.save(state);return}let tx=db.transaction('store','readwrite');tx.objectStore('store').put(state,'data');tx.onabort=()=>alert('保存失败，请检查设备可用空间并导出备份')}
 function go(n,keep=false){
 if(single&&n!==2)leavePosition();modal.close();page=n;if(!keep){filter={};category='全部';window.scrollTo(0,0)}
 let nav=mobile=>names.map((x,i)=>btn((mobile?icon(['home','closet','studio','book','chart'][i]):'')+x,'go('+i+')',i===page?'active':'')).join('')
-$('header').innerHTML=btn('CLOSET<i>A</i>','go(0)','logo')+'<nav>'+nav(false)+'</nav><div class="actions">'+btn(icon('search'),'go(1);$("#search").focus()','','搜索')+btn(icon('heart'),'go(1);filter.fav=true;wardrobe()','','我的收藏')+btn(icon('user'),'settings()','','身材与设置')+'</div>'
+$('header').innerHTML=btn('CLOSET<i>A</i>','go(0)','logo')+'<nav>'+nav(false)+'</nav><div class="actions">'+btn(icon('search'),'go(1);$("#search").focus()','','搜索')+btn(icon('heart'),'go(1);filter.fav=true;wardrobe()','','我的收藏')+Cloud.menu()+btn(icon('user'),'settings()','','身材与设置')+'</div>'
 $('#mobile').innerHTML=nav(true);[home,wardrobe,studio,looks,insights][n]()
 }
 function home(){
